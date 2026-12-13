@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Gaze Reader</title>
+<meta name="description" content="Hands-free comic and graphic novel reader. Scrolls where you look, using your phone's front camera.">
+<meta name="theme-color" content="#111214">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Gaze Reader">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<style>
+:root{
+  --bg:#111214; --panel:#1b1d21; --line:#2c2f35; --ink:#f2f2f0; --dim:#9a9ea7;
+  --accent:#ff5a36; --ok:#3ccf7a; --warn:#ffc53d;
+  --top:env(safe-area-inset-top,0px); --bot:env(safe-area-inset-bottom,0px);
+  color-scheme:dark;
+}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);
+  font:16px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  -webkit-tap-highlight-color:transparent;overscroll-behavior:none}
+body{overflow:hidden}
+button,select,input{font:inherit;color:inherit}
+button{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:0 14px;min-height:44px;cursor:pointer}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.hidden{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+/* toolbar */
+#bar{position:fixed;left:0;right:0;top:0;z-index:20;display:flex;gap:6px;align-items:center;
+  padding:calc(var(--top) + 6px) 8px 6px;background:rgba(17,18,20,.88);backdrop-filter:blur(8px);
+  -webkit-backdrop-filter:blur(8px);border-bottom:1px solid var(--line);transition:transform .25s}
+#bar.tuck{transform:translateY(-100%)}
+#bar button{min-height:40px;padding:0 10px;font-size:14px;white-space:nowrap}
+#bar .grow{flex:1}
+#status{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--dim);white-space:nowrap;overflow:hidden}
+#status i{width:9px;height:9px;border-radius:50%;background:#555;flex:none}
+#status.on i{background:var(--ok)} #status.warn i{background:var(--warn)} #status.err i{background:var(--accent)}
+#pill{position:fixed;z-index:19;right:8px;top:calc(var(--top) + 6px);min-height:34px;padding:0 10px;
+  font-size:13px;border-radius:17px;background:rgba(27,29,33,.85)}
+
+/* reader */
+#reader{position:fixed;inset:0;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;
+  padding-top:calc(var(--top) + 54px);padding-bottom:40vh}
+#reader.page{scroll-snap-type:y mandatory;padding:0}
+.pg{position:relative;width:100%;background:#0b0b0c;display:flex;align-items:center;justify-content:center}
+.pg img,.pg canvas{display:block;width:100%;height:auto}
+.pg .ph{position:absolute;color:#444;font-size:14px}
+#reader.page .pg{height:100vh;height:100dvh;scroll-snap-align:start;padding-top:calc(var(--top) + 52px)}
+#reader.page .pg img,#reader.page .pg canvas{width:auto;height:auto;max-width:100%;max-height:100%;object-fit:contain}
+#reader.page .pg.bar-hidden{padding-top:var(--top)}
+
+/* gaze rail + dwell bars */
+#rail{position:fixed;right:0;top:0;bottom:0;width:6px;z-index:15;pointer-events:none;background:rgba(255,255,255,.04)}
+#rail .zone{position:absolute;left:0;right:0;background:rgba(255,90,54,.18)}
+#dot{position:absolute;right:0;width:12px;height:12px;margin-top:-6px;border-radius:50%;background:var(--accent);
+  box-shadow:0 0 0 3px rgba(255,90,54,.25);transition:top .08s linear,opacity .3s}
+.dwell{position:fixed;left:0;height:5px;width:0;background:var(--accent);z-index:16;pointer-events:none;opacity:.9}
+#dwellB{bottom:var(--bot)} #dwellT{top:var(--top)}
+
+#toast{position:fixed;left:50%;bottom:calc(var(--bot) + 24px);transform:translateX(-50%);z-index:40;
+  background:rgba(27,29,33,.95);border:1px solid var(--line);border-radius:22px;padding:8px 16px;font-size:15px;
+  opacity:0;transition:opacity .2s;pointer-events:none;max-width:90vw;text-align:center}
+#toast.show{opacity:1}
+
+/* overlays */
+.overlay{position:fixed;inset:0;z-index:30;background:var(--bg);overflow-y:auto;
+  padding:calc(var(--top) + 20px) 20px calc(var(--bot) + 24px)}
+.wrap{max-width:560px;margin:0 auto}
+h1{font-size:34px;line-height:1.08;margin:8px 0 10px;letter-spacing:-.01em}
+h2{font-size:19px;margin:26px 0 8px}
+p{margin:0 0 12px;color:#d5d6d8}
+.small{font-size:13px;color:var(--dim)}
+.btns{display:flex;flex-wrap:wrap;gap:10px;margin:18px 0}
+.btns button{flex:1 1 180px}
+ol.steps{padding-left:22px;margin:8px 0 0;color:#d5d6d8} ol.steps li{margin:6px 0}
+.hero{height:150px;border-radius:16px;background:var(--panel);border:1px solid var(--line);position:relative;overflow:hidden;margin:6px 0 16px}
+.hero svg{position:absolute;inset:0;width:100%;height:100%}
+.gest{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:15px;margin-top:6px}
+.gest b{color:var(--ink);font-weight:600}
+
+/* calibration */
+#calib{background:#000;z-index:35;padding:0}
+#cdot{position:absolute;left:50%;width:34px;height:34px;margin:-17px 0 0 -17px;border-radius:50%;
+  background:var(--accent);transition:top .45s ease}
+#cdot::after{content:"";position:absolute;inset:12px;border-radius:50%;background:#fff}
+#cdot.collect{animation:pulse .5s ease-in-out infinite alternate}
+@keyframes pulse{to{transform:scale(.7)}}
+#cmsg{position:absolute;left:20px;right:20px;top:42%;text-align:center;font-size:17px;color:#ddd}
+#cmsg .btns{justify-content:center}
+
+/* settings */
+#settings label.row{display:grid;grid-template-columns:1fr auto;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}
+#settings label.row span small{display:block;color:var(--dim);font-size:13px}
+#settings select{background:var(--panel);border:1px solid var(--line);border-radius:8px;min-height:40px;padding:0 8px;font-size:16px;max-width:52vw}
+#settings input[type=range]{width:42vw;max-width:220px;accent-color:var(--accent)}
+#settings input[type=checkbox]{width:24px;height:24px;accent-color:var(--accent)}
+#settings output{display:inline-block;min-width:4.2em;text-align:right;font-size:13px;color:var(--dim)}
+
+#preview{position:fixed;left:8px;bottom:calc(var(--bot) + 8px);width:120px;border-radius:10px;z-index:17;
+  transform:scaleX(-1);opacity:.85;border:1px solid var(--line);background:#000}
+#hud{position:fixed;left:136px;bottom:calc(var(--bot) + 8px);z-index:17;font:12px/1.35 ui-monospace,Menlo,monospace;
+  background:rgba(0,0,0,.6);padding:6px 8px;border-radius:8px;white-space:pre;pointer-events:none}
+#loading{position:fixed;inset:auto 0 0 0;z-index:25;padding:10px 16px calc(var(--bot) + 10px);background:var(--panel);
+  border-top:1px solid var(--line);font-size:14px;color:var(--dim)}
+input[type=file]{display:none}
+</style>
+</head>
+<body>
+
+<!-- toolbar -->
+<div id="bar" class="hidden">
+  <button id="bOpen" aria-label="Open a comic">Open</button>
+  <button id="bMode" aria-label="Switch scroll or page layout">Scroll</button>
+  <button id="bCal">Calibrate</button>
+  <button id="bPause" aria-label="Pause or resume eye control">Pause</button>
+  <div class="grow" id="status"><i></i><span>Off</span></div>
+  <button id="bSet" aria-label="Settings">⚙︎</button>
+</div>
+<button id="pill" class="hidden" aria-label="Show toolbar">☰</button>
+
+<div id="reader" tabindex="-1"></div>
+
+<div id="rail" class="hidden"><div class="zone" id="zoneB"></div><div class="zone" id="zoneT"></div><div id="dot"></div></div>
+<div class="dwell" id="dwellB"></div><div class="dwell" id="dwellT"></div>
+<div id="toast"></div>
+<div id="loading" class="hidden"></div>
+
+<video id="cam" playsinline muted autoplay class="hidden"></video>
+<video id="preview" playsinline muted autoplay class="hidden"></video>
+<div id="hud" class="hidden"></div>
+
+<input type="file" id="file" multiple>
+
+<!-- welcome -->
+<section class="overlay" id="welcome">
+  <div class="wrap">
+    <div class="hero" aria-hidden="true">
+      <svg viewBox="0 0 400 150" preserveAspectRatio="xMidYMid slice">
+        <rect x="150" y="10" width="100" height="160" rx="12" fill="#26292f" stroke="#3a3e46"/>
+        <rect x="160" y="28" width="80" height="34" rx="3" fill="#3a3e46"/>
+        <rect x="160" y="66" width="38" height="34" rx="3" fill="#3a3e46"/>
+        <rect x="202" y="66" width="38" height="34" rx="3" fill="#3a3e46"/>
+        <rect x="160" y="104" width="80" height="34" rx="3" fill="#4a3530"/>
+        <rect x="160" y="128" width="80" height="10" fill="#ff5a36" opacity=".5"/>
+        <circle cx="200" cy="18" r="3" fill="#111"/>
+        <path d="M60 75c20-26 60-26 80 0-20 26-60 26-80 0z" fill="none" stroke="#f2f2f0" stroke-width="3"/>
+        <circle cx="100" cy="80" r="10" fill="#ff5a36"/><circle cx="100" cy="80" r="4" fill="#111"/>
+        <path d="M118 88 L160 120" stroke="#ff5a36" stroke-width="2" stroke-dasharray="4 5"/>
+        <path d="M290 60v50m-10-12 10 12 10-12" stroke="#f2f2f0" stroke-width="3" fill="none"/>
+      </svg>
+    </div>
+    <h1>Read comics without touching your phone</h1>
+    <p>Gaze Reader watches where you look using the front camera. When your eyes reach the bottom of the screen, the comic moves along. Everything runs on the phone; video is never uploaded or saved.</p>
+    <div class="btns">
+      <button class="primary" id="wOpen">Open a comic</button>
+      <button id="wSample">Try the sample comic</button>
+    </div>
+    <p class="small">Opens .cbz, .zip, .pdf and image files (jpg, png, webp). For .cbr files, convert them to .cbz first.</p>
+
+    <h2>Getting it to work well</h2>
+    <ol class="steps">
+      <li>Prop the phone up (stand, mount or pillow) about 30–40 cm from your face, in decent light.</li>
+      <li>Allow camera access when asked.</li>
+      <li>Do the 10-second calibration: keep your head still and follow the dot with your eyes.</li>
+      <li>Read normally. Look at the bottom edge and hold for a moment to move on.</li>
+    </ol>
+
+    <h2>Face gestures (default)</h2>
+    <div class="gest">
+      <b>Look at bottom</b><span>Next screen or page</span>
+      <b>Long blink</b><span>Next (close both eyes ~½ second)</span>
+      <b>Raise eyebrows</b><span>Go back</span>
+      <b>Open mouth</b><span>Pause / resume eye control</span>
+    </div>
+    <p class="small" style="margin-top:14px">You can change all of these in Settings (⚙︎). If eye tracking is shaky, switch Input to “Head tilt”, which is steadier.</p>
+  </div>
+</section>
+
+<!-- calibration -->
+<section class="overlay hidden" id="calib">
+  <div id="cdot" class="hidden"></div>
+  <div id="cmsg"></div>
+</section>
+
+<!-- settings -->
+<section class="overlay hidden" id="settings">
+  <div class="wrap">
+    <div style="display:flex;align-items:center;justify-content:space-between">
+      <h1 style="font-size:28px">Settings</h1>
+      <button class="primary" id="sDone">Done</button>
+    </div>
+    <div id="sForm"></div>
+    <div class="btns">
+      <button id="sRecal">Recalibrate</button>
+      <button id="sReset">Reset to defaults</button>
+    </div>
+    <p class="small">Gaze Reader 1.0 · Face tracking by Google MediaPipe (Apache 2.0) · PDF by pdf.js · ZIP by JSZip. Tip: if the phone sleeps while reading, turn off Auto-Lock or set it to a longer time.</p>
+  </div>
+</section>
+
+<script src="vendor/jszip.min.js" defer></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>
