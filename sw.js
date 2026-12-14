@@ -1,8 +1,8 @@
 // Offline cache: the app, its libraries and the face model are stored after the first visit,
 // so later launches start fast and work without a connection.
-const CACHE = 'gaze-reader-v1';
+const CACHE = 'gaze-reader-v2';
 const SHELL = [
-  './', './index.html', './app.js', './manifest.webmanifest', './icons/icon.svg', './icons/icon-180.png', './icons/icon-512.png',
+  './', './index.html', './app.js', './engine.js', './calib-ui.js', './web/gaze-scroll.js', './web/demo.html', './manifest.webmanifest', './icons/icon.svg', './icons/icon-180.png', './icons/icon-512.png',
   './vendor/jszip.min.js', './vendor/pdfjs/pdf.min.mjs', './vendor/pdfjs/pdf.worker.min.mjs',
   './vendor/mediapipe/vision_bundle.mjs', './vendor/mediapipe/wasm/vision_wasm_internal.js', './vendor/mediapipe/wasm/vision_wasm_internal.wasm',
 ];

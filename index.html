@@ -85,16 +85,6 @@ ol.steps{padding-left:22px;margin:8px 0 0;color:#d5d6d8} ol.steps li{margin:6px 
 .gest{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:15px;margin-top:6px}
 .gest b{color:var(--ink);font-weight:600}
 
-/* calibration */
-#calib{background:#000;z-index:35;padding:0}
-#cdot{position:absolute;left:50%;width:34px;height:34px;margin:-17px 0 0 -17px;border-radius:50%;
-  background:var(--accent);transition:top .45s ease}
-#cdot::after{content:"";position:absolute;inset:12px;border-radius:50%;background:#fff}
-#cdot.collect{animation:pulse .5s ease-in-out infinite alternate}
-@keyframes pulse{to{transform:scale(.7)}}
-#cmsg{position:absolute;left:20px;right:20px;top:42%;text-align:center;font-size:17px;color:#ddd}
-#cmsg .btns{justify-content:center}
-
 /* settings */
 #settings label.row{display:grid;grid-template-columns:1fr auto;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}
 #settings label.row span small{display:block;color:var(--dim);font-size:13px}
@@ -110,6 +100,14 @@ ol.steps{padding-left:22px;margin:8px 0 0;color:#d5d6d8} ol.steps li{margin:6px 
 #loading{position:fixed;inset:auto 0 0 0;z-index:25;padding:10px 16px calc(var(--bot) + 10px);background:var(--panel);
   border-top:1px solid var(--line);font-size:14px;color:var(--dim)}
 input[type=file]{display:none}
+button.wide{width:100%;margin-bottom:6px}
+.note{background:#2a2115;border:1px solid #5a4320;border-radius:10px;padding:10px 12px;margin:12px 0;color:#f0dcb8;font-size:15px}
+.note button{min-height:36px;margin-left:6px}
+a.bm{flex:1 1 180px;display:flex;align-items:center;justify-content:center;min-height:44px;border-radius:10px;border:1px dashed var(--accent);color:var(--ink);text-decoration:none;font-weight:600}
+code{font:13px ui-monospace,Menlo,monospace;color:#ffb39f;overflow-wrap:anywhere}
+ul.steps{padding-left:20px;color:#d5d6d8}ul.steps li{margin:6px 0}
+#copyWrap{position:fixed;left:12px;right:12px;bottom:calc(var(--bot) + 12px);z-index:50;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px}
+#copyWrap textarea{width:100%;height:120px;background:#000;color:#ddd;border:1px solid var(--line);border-radius:8px;font:12px ui-monospace,monospace;margin-bottom:8px}
 </style>
 </head>
 <body>
@@ -132,7 +130,6 @@ input[type=file]{display:none}
 <div id="toast"></div>
 <div id="loading" class="hidden"></div>
 
-<video id="cam" playsinline muted autoplay class="hidden"></video>
 <video id="preview" playsinline muted autoplay class="hidden"></video>
 <div id="hud" class="hidden"></div>
 
@@ -159,16 +156,18 @@ input[type=file]{display:none}
     <h1>Read comics without touching your phone</h1>
     <p>Gaze Reader watches where you look using the front camera. When your eyes reach the bottom of the screen, the comic moves along. Everything runs on the phone; video is never uploaded or saved.</p>
     <div class="btns">
+      <button class="primary hidden" id="wContinue">Continue</button>
       <button class="primary" id="wOpen">Open a comic</button>
       <button id="wSample">Try the sample comic</button>
     </div>
+    <button id="wWeb" class="wide">Use it on websites in Safari or Chrome →</button>
     <p class="small">Opens .cbz, .zip, .pdf and image files (jpg, png, webp). For .cbr files, convert them to .cbz first.</p>
 
     <h2>Getting it to work well</h2>
     <ol class="steps">
       <li>Prop the phone up (stand, mount or pillow) about 30–40 cm from your face, in decent light.</li>
       <li>Allow camera access when asked.</li>
-      <li>Do the 10-second calibration: keep your head still and follow the dot with your eyes.</li>
+      <li>Do the one-time calibration (about 15 seconds): keep your head still and follow the dot, then once more holding the phone a different way. It’s saved for good.</li>
       <li>Read normally. Look at the bottom edge and hold for a moment to move on.</li>
     </ol>
 
@@ -183,12 +182,6 @@ input[type=file]{display:none}
   </div>
 </section>
 
-<!-- calibration -->
-<section class="overlay hidden" id="calib">
-  <div id="cdot" class="hidden"></div>
-  <div id="cmsg"></div>
-</section>
-
 <!-- settings -->
 <section class="overlay hidden" id="settings">
   <div class="wrap">
@@ -197,13 +190,71 @@ input[type=file]{display:none}
       <button class="primary" id="sDone">Done</button>
     </div>
     <div id="sForm"></div>
+    <h2>Calibration &amp; other versions</h2>
     <div class="btns">
-      <button id="sRecal">Recalibrate</button>
-      <button id="sReset">Reset to defaults</button>
+      <button id="sAngle">Add an angle</button>
+      <button id="sRecal">Start calibration over</button>
+      <button id="sWeb">Use on websites</button>
+      <button id="sSync">Copy transfer link</button>
+      <button id="sReset">Reset settings</button>
     </div>
-    <p class="small">Gaze Reader 1.0 · Face tracking by Google MediaPipe (Apache 2.0) · PDF by pdf.js · ZIP by JSZip. Tip: if the phone sleeps while reading, turn off Auto-Lock or set it to a longer time.</p>
+    <p class="small">The transfer link copies your settings and calibration into another browser (for example from the home-screen app to Safari). Open it there once.</p>
+    <p class="small">Gaze Reader 2.0 · Face tracking by Google MediaPipe (Apache 2.0) · PDF by pdf.js · ZIP by JSZip. Tip: if the phone sleeps while reading, turn off Auto-Lock or set it to a longer time.</p>
   </div>
 </section>
+
+<!-- website mode -->
+<section class="overlay hidden" id="webmode">
+  <div class="wrap">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:12px">
+      <h1 style="font-size:28px">Use it on websites</h1>
+      <button class="primary" id="webDone">Done</button>
+    </div>
+    <p>Gaze Scroll is a bookmark button for Safari or Chrome. Tap it on any page (a webtoon, a manga site, an article) and eye scrolling switches on there, using your calibration from this app. Tap it again to switch it off.</p>
+    <div id="webNoCal" class="note hidden">You haven’t calibrated yet. <button id="webCal">Calibrate first</button> so the button carries your calibration with it.</div>
+    <div id="webNotice" class="note hidden">You’ve recalibrated since you last copied the button. Copy it again and replace the old bookmark’s address so websites get the new calibration.</div>
+    <div class="btns">
+      <button class="primary" id="bmCopy">Copy the Gaze Scroll code</button>
+      <a id="bmLink" class="bm" href="#">⦿ Gaze Scroll</a>
+    </div>
+
+    <h2>iPhone (Safari)</h2>
+    <ol class="steps">
+      <li>Tap <b>Copy the Gaze Scroll code</b> above.</li>
+      <li>Open Safari and go to any page. Tap <b>Share</b> → <b>Add to Favorites</b>, name it <b>Gaze Scroll</b>, and save.</li>
+      <li>Tap the <b>Bookmarks</b> icon (open book) → <b>Favorites</b> → <b>Edit</b>, then tap the <b>Gaze Scroll</b> bookmark.</li>
+      <li>Clear the address field and paste the code. Tap <b>Done</b>.</li>
+      <li>To use it: on any page, tap the address bar. Your favorites appear; tap <b>Gaze Scroll</b>.</li>
+    </ol>
+    <p class="small">To stop camera prompts on every site: Settings → Apps → Safari → Camera → Allow.</p>
+
+    <h2>Android (Chrome)</h2>
+    <ol class="steps">
+      <li>Tap <b>Copy the Gaze Scroll code</b> above.</li>
+      <li>In Chrome, open any page and tap <b>⋮</b> → the <b>☆ star</b> to bookmark it. Tap <b>Edit</b>.</li>
+      <li>Change the name to <b>Gaze Scroll</b>, clear the URL field and paste the code. Go back to save.</li>
+      <li>To use it: on any page, tap the address bar, type <b>Gaze Scroll</b> and tap the bookmark suggestion.</li>
+    </ol>
+
+    <h2>Computer</h2>
+    <p>Drag the <b>⦿ Gaze Scroll</b> button above onto your bookmarks bar.</p>
+
+    <h2>Try it</h2>
+    <p>Open this demo page in Safari or Chrome (not in the home-screen app), then tap Gaze Scroll:</p>
+    <p><code id="demoUrl"></code></p>
+    <div class="btns"><button id="demoCopy">Copy demo link</button></div>
+
+    <h2>Good to know</h2>
+    <ul class="steps">
+      <li>It stays on when you go to the next chapter on the same site. On sites that don’t allow this, tap Gaze Scroll again after each page.</li>
+      <li>At the bottom of a page, “next” twice opens the next chapter or episode link if the site has one.</li>
+      <li>A few sites block add-ons like this. Those sites show a message instead.</li>
+      <li>The first time on each website, the tracker downloads again (about 20 MB). Browsers keep a separate copy for every site.</li>
+    </ul>
+  </div>
+</section>
+
+<div id="copyWrap" class="hidden"><p>Copy this text:</p><textarea id="copyBox" readonly></textarea><button onclick="this.parentNode.classList.add('hidden')">Close</button></div>
 
 <script src="vendor/jszip.min.js" defer></script>
 <script type="module" src="app.js"></script>
