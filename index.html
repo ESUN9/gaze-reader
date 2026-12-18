@@ -63,6 +63,13 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid 
   box-shadow:0 0 0 3px rgba(255,90,54,.25);transition:top .08s linear,opacity .3s}
 .dwell{position:fixed;left:0;height:5px;width:0;background:var(--accent);z-index:16;pointer-events:none;opacity:.9}
 #dwellB{bottom:var(--bot)} #dwellT{top:var(--top)}
+#dwellB.primed{background:var(--ok)}
+#primeT{position:fixed;left:0;right:0;top:0;height:30vh;z-index:14;pointer-events:none;opacity:0;transition:opacity .2s;
+  background:linear-gradient(rgba(60,207,122,.20),rgba(60,207,122,0))}
+#primeT.on{opacity:1}
+#reader.panels .pg{overflow:hidden}
+#reader.panels .pg.zoom{display:block}
+#reader.panels .pg.zoom img,#reader.panels .pg.zoom canvas{position:absolute;left:0;top:0;max-width:none;max-height:none;transform-origin:0 0;transition:transform .35s ease,clip-path .35s ease;will-change:transform}
 
 #toast{position:fixed;left:50%;bottom:calc(var(--bot) + 24px);transform:translateX(-50%);z-index:40;
   background:rgba(27,29,33,.95);border:1px solid var(--line);border-radius:22px;padding:8px 16px;font-size:15px;
@@ -116,7 +123,7 @@ ul.steps{padding-left:20px;color:#d5d6d8}ul.steps li{margin:6px 0}
 <div id="bar" class="hidden">
   <button id="bOpen" aria-label="Open a comic">Open</button>
   <button id="bMode" aria-label="Switch scroll or page layout">Scroll</button>
-  <button id="bCal">Calibrate</button>
+  <button id="bCal" aria-label="Re-centre eye tracking">Centre</button>
   <button id="bPause" aria-label="Pause or resume eye control">Pause</button>
   <div class="grow" id="status"><i></i><span>Off</span></div>
   <button id="bSet" aria-label="Settings">⚙︎</button>
@@ -126,7 +133,7 @@ ul.steps{padding-left:20px;color:#d5d6d8}ul.steps li{margin:6px 0}
 <div id="reader" tabindex="-1"></div>
 
 <div id="rail" class="hidden"><div class="zone" id="zoneB"></div><div class="zone" id="zoneT"></div><div id="dot"></div></div>
-<div class="dwell" id="dwellB"></div><div class="dwell" id="dwellT"></div>
+<div id="primeT"></div><div class="dwell" id="dwellB"></div><div class="dwell" id="dwellT"></div>
 <div id="toast"></div>
 <div id="loading" class="hidden"></div>
 
@@ -167,18 +174,18 @@ ul.steps{padding-left:20px;color:#d5d6d8}ul.steps li{margin:6px 0}
     <ol class="steps">
       <li>Prop the phone up (stand, mount or pillow) about 30–40 cm from your face, in decent light.</li>
       <li>Allow camera access when asked.</li>
-      <li>Do the one-time calibration (about 15 seconds): keep your head still and follow the dot, then once more holding the phone a different way. It’s saved for good.</li>
-      <li>Read normally. Look at the bottom edge and hold for a moment to move on.</li>
+      <li>Do the 10-second calibration: keep your head still and follow the dot with your eyes. It’s saved, and it keeps adjusting itself as you read.</li>
+      <li>Read normally. At the bottom, glance back up to the top to move on. If tracking feels off, tap <b>Centre</b> and look at the dot for a second.</li>
     </ol>
 
-    <h2>Face gestures (default)</h2>
+    <h2>Controls (default)</h2>
     <div class="gest">
-      <b>Look at bottom</b><span>Next screen or page</span>
+      <b>Look down, then up</b><span>Next (Eye-Swipe): when you reach the bottom, the screen edge glows green. Glance up to turn</span>
       <b>Long blink</b><span>Next (close both eyes ~½ second)</span>
       <b>Raise eyebrows</b><span>Go back</span>
       <b>Open mouth</b><span>Pause / resume eye control</span>
     </div>
-    <p class="small" style="margin-top:14px">You can change all of these in Settings (⚙︎). If eye tracking is shaky, switch Input to “Head tilt”, which is steadier.</p>
+    <p class="small" style="margin-top:14px">Tap <b>Scroll</b> in the toolbar to switch to one page at a time, or panel by panel (zooms to each panel). You can change all of these in Settings (⚙︎).</p>
   </div>
 </section>
 
@@ -192,14 +199,16 @@ ul.steps{padding-left:20px;color:#d5d6d8}ul.steps li{margin:6px 0}
     <div id="sForm"></div>
     <h2>Calibration &amp; other versions</h2>
     <div class="btns">
-      <button id="sAngle">Add an angle</button>
+      <button id="sCheck">Check tracking</button>
+      <button id="sCenter">Re-centre</button>
+      <button id="sAngle">Add a position</button>
       <button id="sRecal">Start calibration over</button>
       <button id="sWeb">Use on websites</button>
       <button id="sSync">Copy transfer link</button>
       <button id="sReset">Reset settings</button>
     </div>
     <p class="small">The transfer link copies your settings and calibration into another browser (for example from the home-screen app to Safari). Open it there once.</p>
-    <p class="small">Gaze Reader 2.0 · Face tracking by Google MediaPipe (Apache 2.0) · PDF by pdf.js · ZIP by JSZip. Tip: if the phone sleeps while reading, turn off Auto-Lock or set it to a longer time.</p>
+    <p class="small">Gaze Reader 3.0 · Face tracking by Google MediaPipe (Apache 2.0) · PDF by pdf.js · ZIP by JSZip. Tip: if the phone sleeps while reading, turn off Auto-Lock or set it to a longer time.</p>
   </div>
 </section>
 
@@ -248,6 +257,7 @@ ul.steps{padding-left:20px;color:#d5d6d8}ul.steps li{margin:6px 0}
     <ul class="steps">
       <li>It stays on when you go to the next chapter on the same site. On sites that don’t allow this, tap Gaze Scroll again after each page.</li>
       <li>At the bottom of a page, “next” twice opens the next chapter or episode link if the site has one.</li>
+      <li>The <b>◎</b> button on websites re-centres tracking (look at the dot for a second). Press and hold it to calibrate or add a position.</li>
       <li>A few sites block add-ons like this. Those sites show a message instead.</li>
       <li>The first time on each website, the tracker downloads again (about 20 MB). Browsers keep a separate copy for every site.</li>
     </ul>

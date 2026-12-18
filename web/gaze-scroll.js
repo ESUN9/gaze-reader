@@ -1,9 +1,9 @@
 // Gaze Scroll: eye-controlled scrolling on any website. Loaded by the personal bookmark made in the Gaze Reader app.
 // Tapping the bookmark again switches it off.
-import { GazeEngine, ENGINE_DEFAULTS, CAL_VERSION, APP_BASE, clamp, orient, b64urlDecode } from '../engine.js';
-import { runCalibration, adoptCSS } from '../calib-ui.js';
+import { GazeEngine, ENGINE_DEFAULTS, APP_BASE, clamp, orient, b64urlDecode, migrateCalibration } from '../engine.js';
+import { runCalibration, runRecenter, adoptCSS } from '../calib-ui.js';
 
-const WEB_DEFAULTS = { stepSize: 0.7, webStayOn: true, webNextChapter: true, showRail: true };
+const WEB_DEFAULTS = { stepSize: 0.7, swipeStep: 0.85, recenterOnStart: true, webStayOn: true, webNextChapter: true, showRail: true };
 const LS = 'gazeScroll:';
 const lsGet = (k, d) => { try { const v = localStorage.getItem(LS + k); return v ? JSON.parse(v) : d; } catch (e) { return d; } };
 const lsSet = (k, v) => { try { localStorage.setItem(LS + k, JSON.stringify(v)); } catch (e) {} };
@@ -30,7 +30,8 @@ const CSS = `
 .zone{position:absolute;left:0;right:0;bottom:0;background:rgba(255,90,54,.22)}
 .dot{position:absolute;right:0;width:12px;height:12px;margin-top:-6px;border-radius:50%;background:#ff5a36;box-shadow:0 0 0 3px rgba(255,90,54,.3);transition:top .08s linear,opacity .3s}
 .bar{position:fixed;left:0;height:5px;width:0;background:#ff5a36;pointer-events:none;z-index:2}
-.bar.b{bottom:0}.bar.t{top:0}
+.bar.b{bottom:0}.bar.t{top:0}.bar.g{background:#3ccf7a}
+.glow{position:fixed;left:0;right:0;top:0;height:30vh;pointer-events:none;opacity:0;transition:opacity .2s;background:linear-gradient(rgba(60,207,122,.22),rgba(60,207,122,0));z-index:1}.glow.on{opacity:1}
 .toast{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom,0px) + 70px);transform:translateX(-50%);max-width:88vw;text-align:center;
   background:rgba(17,18,20,.95);color:#f2f2f0;border:1px solid #33363d;border-radius:20px;padding:8px 14px;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:4}
 .toast.show{opacity:1}
@@ -45,12 +46,12 @@ function makeOverlay() {
   adoptCSS(root, CSS, root);
   const ui = { host, root };
   ui.rail = el('div', 'rail'); ui.zone = el('div', 'zone', ui.rail); ui.dot = el('div', 'dot', ui.rail);
-  ui.barB = el('div', 'bar b'); ui.barT = el('div', 'bar t');
+  ui.glow = el('div', 'glow'); ui.barB = el('div', 'bar b'); ui.barT = el('div', 'bar t');
   ui.toastEl = el('div', 'toast'); ui.loadEl = el('div', 'load'); ui.loadEl.style.display = 'none';
   ui.pill = el('div', 'pill');
   ui.st = el('div', 'st', ui.pill); el('i', '', ui.st); ui.stText = el('span', '', ui.st); ui.stText.textContent = 'Starting';
   const btn = (label, title) => { const b = el('button', '', ui.pill); b.textContent = label; b.title = title; b.setAttribute('aria-label', title); return b; };
-  ui.bPause = btn('Pause', 'Pause eye control'); ui.bCal = btn('◎', 'Calibrate'); ui.bApp = btn('App', 'Open Gaze Reader'); ui.bOff = btn('✕', 'Turn Gaze Scroll off');
+  ui.bPause = btn('Pause', 'Pause eye control'); ui.bCal = btn('◎', 'Re-centre (long-press: calibrate)'); ui.bApp = btn('App', 'Open Gaze Reader'); ui.bOff = btn('✕', 'Turn Gaze Scroll off');
   let tt, dimT;
   ui.toast = (m, ms = 1400) => { ui.toastEl.textContent = m; ui.toastEl.classList.add('show'); clearTimeout(tt); tt = setTimeout(() => ui.toastEl.classList.remove('show'), ms); };
   ui.wake = () => { ui.pill.classList.remove('dim'); clearTimeout(dimT); dimT = setTimeout(() => ui.pill.classList.add('dim'), 3500); };
@@ -132,7 +133,7 @@ async function start(cfgStr) {
   const cfg = cfgStr ? b64urlDecode(cfgStr) : { a: APP_BASE, s: {}, c: {} };
   const S = Object.assign({}, ENGINE_DEFAULTS, WEB_DEFAULTS, cfg.s || {}, lsGet('settings', {}));
   const appUrl = cfg.a || APP_BASE;
-  const calibFor = () => { const o = orient(), local = lsGet('calib:' + o, null), c = local || (cfg.c && cfg.c[o]); return c && c.v === CAL_VERSION ? c : null; };
+  const calibFor = () => { const o = orient(); return migrateCalibration(lsGet('calib3:' + o, null)) || migrateCalibration(cfg.c && cfg.c[o]); };
 
   const state = { frame: null, doc: document, scroller: null, scT: 0, pendingNext: 0, offSite: false };
   let ui = null;
@@ -147,6 +148,7 @@ async function start(cfgStr) {
       try { history.replaceState(null, '', d.location.href); } catch (e) {}
       document.title = d.title;
       if (restoreY) setTimeout(() => { scroller().scrollTop = restoreY; }, 60);
+      d.addEventListener('pointerdown', (e) => engine && engine.tapSample(e.clientY / f.clientHeight), { capture: true, passive: true });
       // links to other websites open normally instead of inside the frame
       d.addEventListener('click', (e) => {
         const a = e.target && e.target.closest && e.target.closest('a[href]');
@@ -199,7 +201,7 @@ async function start(cfgStr) {
       } else { state.pendingNext = now; ui.toast(`End of page. “Next” again to open: ${link.text}`, 3500); }
       return;
     }
-    scrollBy(dir * vh * S.stepSize);
+    scrollBy(dir * vh * (S.trigger === 'swipe' && dir > 0 && !src ? S.swipeStep : S.stepSize));
     if (src) ui.toast(src, 600);
   }
   function setPaused(v) { engine.setPaused(v); ui.bPause.textContent = v ? 'Resume' : 'Pause'; ui.toast(v ? 'Eye control paused' : 'Eye control on'); }
@@ -211,30 +213,50 @@ async function start(cfgStr) {
     on: {
       status: ui.status, loading: ui.loading, error: (m) => ui.toast(m, 6000),
       gaze: (y, vis) => { ui.dot.style.top = clamp(y, 0, 1) * 100 + '%'; ui.dot.style.opacity = vis ? 1 : 0.25; },
-      dwell: (z, p) => { ui.barB.style.width = z === 'bottom' ? p * 100 + '%' : '0'; ui.barT.style.width = z === 'top' ? p * 100 + '%' : '0'; },
+      dwell: (z, p) => {
+        const pr = z === 'primed';
+        ui.barB.style.width = z === 'bottom' || pr ? p * 100 + '%' : '0'; ui.barB.classList.toggle('g', pr); ui.glow.classList.toggle('on', pr);
+        ui.barT.style.width = z === 'top' ? p * 100 + '%' : '0';
+      },
       glide, action: act,
+      moved: () => { if (!engine.paused && !busy) recenter(true); },
     },
   });
   engine.layout = 'scroll';
 
+  let busy = false;
+  async function recenter(auto) {
+    if (busy || !engine.calib) { if (!engine.calib) calibrate(false); return; }
+    busy = true; engine.active = false;
+    await runRecenter({ root: ui.root, engine, auto });
+    engine.active = true; busy = false;
+  }
   async function calibrate(addAngle) {
+    if (busy) return; busy = true;
     engine.active = false;
-    const existing = lsGet('calib:' + orient(), null) || calibFor();
+    const existing = lsGet('calib3:' + orient(), null) || calibFor();
     const cal = await runCalibration({ root: ui.root, engine, existing, addAngle: addAngle && !!existing?.samples, intro: 'Calibrate on this site' });
-    engine.active = true;
+    engine.active = true; busy = false;
     if (!cal) return;
+    delete cal.thenCheck;
     if (cal.suggestInput) { S.input = cal.suggestInput; delete cal.suggestInput; lsSet('settings', { ...lsGet('settings', {}), input: S.input }); }
-    lsSet('calib:' + orient(), cal); engine.setCalibration(cal);
+    lsSet('calib3:' + orient(), cal); engine.setCalibration(cal);
     ui.toast('Saved for this site. Recalibrating in the app and re-copying the bookmark updates every site.', 4500);
   }
 
   function stop() {
+    document.removeEventListener('pointerdown', onTap, { capture: true });
     clearInterval(syncT); cancelAnimationFrame(anim); glide(0);
     engine.destroy(); ui.host.remove(); delete window.__gazeScroll;
     if (state.frame) { location.reload(); return; }   // restores the normal page (address bar already shows the current one)
   }
   ui.bPause.onclick = () => setPaused(!engine.paused);
-  ui.bCal.onclick = () => calibrate(!!calibFor());
+  let pressT = 0;
+  ui.bCal.addEventListener('pointerdown', () => { pressT = setTimeout(() => { pressT = 0; calibrate(!!calibFor()); }, 700); });
+  ui.bCal.addEventListener('pointerup', () => { if (pressT) { clearTimeout(pressT); pressT = 0; recenter(false); } });
+  // touches are free calibration samples (you look where you tap)
+  const onTap = (e) => engine.tapSample(e.clientY / (e.view?.innerHeight || innerHeight));
+  document.addEventListener('pointerdown', onTap, { capture: true, passive: true });
   ui.bApp.onclick = () => { const a = document.createElement('a'); a.href = appUrl; a.target = '_blank'; a.rel = 'noopener'; document.documentElement.appendChild(a); a.click(); a.remove(); };
   ui.bOff.onclick = () => stop();
   addEventListener('orientationchange', () => setTimeout(() => { const c = calibFor(); engine.setCalibration(c); if (!c) ui.toast('New orientation: tap ◎ to calibrate once', 3000); }, 400));
@@ -245,6 +267,6 @@ async function start(cfgStr) {
   if (!engine.calib && !cfg.sim) {
     ui.toast('No calibration in this bookmark yet', 2500);
     setTimeout(() => calibrate(false), 600);
-  }
+  } else if (engine.calib && S.recenterOnStart && !cfg.sim) setTimeout(() => recenter(false), 900);
   window.__gazeScroll.engine = engine; window.__gazeScroll.act = act; window.__gazeScroll.state = state;
 }

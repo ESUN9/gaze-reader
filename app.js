@@ -1,20 +1,28 @@
 // Gaze Reader app: comic reader UI on top of the shared gaze engine.
-import { GazeEngine, ENGINE_DEFAULTS, ENGINE_KEYS, GESTURES, GNAME, APP_BASE, CAL_VERSION, clamp, orient, stripCalib, b64urlEncode, b64urlDecode } from './engine.js';
-import { runCalibration } from './calib-ui.js';
+import { GazeEngine, ENGINE_DEFAULTS, ENGINE_KEYS, GESTURES, GNAME, APP_BASE, clamp, orient, stripCalib, b64urlEncode, b64urlDecode, migrateCalibration } from './engine.js';
+import { runCalibration, runRecenter, runCheck } from './calib-ui.js';
+import { detectPanels } from './panels.js';
 
 const $ = (id) => document.getElementById(id);
 const SIM = new URLSearchParams(location.search).has('sim');
 
 /* ------------------------------------------------------------------ settings + storage */
-const APP_DEFAULTS = { layout: 'scroll', stepSize: 0.7, showRail: true, showPreview: false, autoHideBar: false, webStayOn: true, webNextChapter: true };
+const APP_DEFAULTS = { layout: 'scroll', stepSize: 0.7, swipeStep: 0.85, rtl: false, recenterOnStart: true, showRail: true, showPreview: false, autoHideBar: false, webStayOn: true, webNextChapter: true };
 const DEFAULTS = { ...ENGINE_DEFAULTS, ...APP_DEFAULTS };
 function save(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { console.warn('save failed', k, e); } }
 function load(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } }
 const S = Object.assign({}, DEFAULTS, load('gr:settings', {}));
 const saveSettings = () => save('gr:settings', S);
-const calKey = (o = orient()) => 'gr:calib2:' + o;
-const loadCalib = (o) => { const c = load(calKey(o), null); return c && c.v === CAL_VERSION ? c : null; };
-const hadOldCalib = () => !!(load('gr:calib:port', null) || load('gr:calib:land', null));
+// calibration storage: 3.0 key; 1.0 calibrations (same inputs) are carried over, 2.0's are not usable
+const calKey = (o = orient()) => 'gr:calib3:' + o;
+const loadCalib = (o = orient()) => {
+  let c = load(calKey(o), null);
+  if (!c) { c = migrateCalibration(load('gr:calib:' + o, null)); if (c) save(calKey(o), c); }
+  return migrateCalibration(c);
+};
+const hadV2Calib = () => !!(load('gr:calib2:port', null) || load('gr:calib2:land', null));
+if (S.drift !== undefined) delete S.drift;
+if (S.scrollStyle !== undefined) { if (S.scrollStyle === 'glide') S.trigger = 'glide'; delete S.scrollStyle; }
 
 // import settings + calibration from a transfer link (#sync=...)
 if (location.hash.startsWith('#sync=')) {
@@ -43,15 +51,22 @@ const engine = new GazeEngine({
     status: setStatus, loading,
     error: (m) => toast(m, 6000),
     gaze: (y, visible) => { const d = $('dot'); d.style.opacity = visible ? 1 : 0.25; d.style.top = clamp(y, 0, 1) * 100 + '%'; },
-    dwell: (zone, p) => { $('dwellB').style.width = zone === 'bottom' ? p * 100 + '%' : '0'; $('dwellT').style.width = zone === 'top' ? p * 100 + '%' : '0'; },
+    dwell: (zone, p) => {
+      const primed = zone === 'primed';
+      $('dwellB').style.width = zone === 'bottom' || primed ? p * 100 + '%' : '0';
+      $('dwellB').classList.toggle('primed', primed); $('primeT').classList.toggle('on', primed);
+      $('dwellT').style.width = zone === 'top' ? p * 100 + '%' : '0';
+    },
+    moved: () => { if (doc && !engine.paused && !busy) recenter(true); },
     glide: (v) => setGlide(v),
     action: (a, src) => act(a, src),
     stream: (st) => { if (S.showPreview) { $('preview').srcObject = st; st && $('preview').play().catch(() => {}); } },
     hud: (h) => { if (!S.showPreview) return; const el = $('hud'); el.classList.remove('hidden');
-      el.textContent = `fps ${h.fps}  gaze ${h.gaze.toFixed(2)}\ndist ${h.dist.toFixed(0)}cm head ${h.feat[0].toFixed(1)}\neye ${h.feat[1].toFixed(2)} iris ${h.feat[2].toFixed(2)}\nblink ${h.blink.toFixed(2)} brow ${(h.bs.browInnerUp || 0).toFixed(2)} jaw ${(h.bs.jawOpen || 0).toFixed(2)}`; },
+      el.textContent = `fps ${h.fps}  gaze ${h.gaze.toFixed(2)} raw ${h.raw.toFixed(2)}\nadjust ×${h.adj.a.toFixed(2)} ${h.adj.c >= 0 ? '+' : ''}${h.adj.c.toFixed(2)}${h.primed ? '  PRIMED' : ''}\nlook ${h.feat[0].toFixed(2)} iris ${h.feat[1].toFixed(3)} pitch ${h.feat[2].toFixed(2)}\nblink ${h.blink.toFixed(2)} brow ${(h.bs.browInnerUp || 0).toFixed(2)} jaw ${(h.bs.jawOpen || 0).toFixed(2)}`; },
   },
 });
-engine.layout = S.layout;
+engine.layout = S.layout === 'scroll' ? 'scroll' : 'page';
+let busy = false; // a calibration / re-centre screen is up
 window.__gr = { engine, setGaze: (y) => { engine.simY = y; }, setBS: (b) => { engine.simBS = b || {}; }, bookmarklet: () => bookmarkletCode(), state: () => ({ gazeY: engine.gazeY, paused: engine.paused, scrollTop: reader.scrollTop, page: currentPage(), layout: S.layout }), act };
 
 async function ensureTracking() {
@@ -59,19 +74,36 @@ async function ensureTracking() {
   const ok = await engine.start();
   if (!ok) return;
   if (SIM) { setStatus('on', 'Simulated (mouse = gaze)'); startSimInput(); return; }
-  if (!engine.calib) setTimeout(() => calibrate(false, hadOldCalib() ? 'Tracking upgrade: one quick setup' : 'Quick setup'), 400);
+  if (!engine.calib) setTimeout(() => calibrate(false, hadV2Calib() ? 'Back to the reliable tracking: one quick setup' : 'Quick setup'), 400);
+  else if (S.recenterOnStart) setTimeout(() => { if (doc && !busy) recenter(false); }, 1200);
 }
 
 async function calibrate(addAngle = false, intro = '') {
   if (SIM) { toast('Simulator: no calibration needed'); return; }
-  if (!engine.running) { await ensureTracking(); if (!engine.running) return; if (!engine.calib) return; }
+  if (!engine.running) { await ensureTracking(); if (!engine.running || !engine.calib) return; }
+  if (busy) return; busy = true;
   engine.active = false;
   const cal = await runCalibration({ root: document.body, engine, existing: load(calKey(), null), addAngle, intro });
-  engine.active = true;
+  engine.active = true; busy = false;
   if (!cal) return;
+  const then = cal.thenCheck; delete cal.thenCheck;
   if (cal.suggestInput) { S.input = cal.suggestInput; delete cal.suggestInput; saveSettings(); }
   save(calKey(), cal); engine.setCalibration(cal);
   updateWebNotice();
+  if (then) checkTracking();
+}
+async function recenter(auto) {
+  if (SIM || !engine.running || !engine.calib || busy) { if (!engine.calib && !SIM) calibrate(false); return; }
+  busy = true; engine.active = false;
+  await runRecenter({ root: document.body, engine, auto });
+  engine.active = true; busy = false;
+}
+async function checkTracking() {
+  if (SIM || !engine.running || !engine.calib || busy) return;
+  busy = true;
+  const r = await runCheck({ root: document.body, engine });
+  busy = false;
+  if (r === 'recal') calibrate(false); else if (r === 'recenter') recenter(false);
 }
 
 function setPaused(v) { engine.setPaused(v); $('bPause').textContent = v ? 'Resume' : 'Pause'; toast(v ? 'Eye control paused' : 'Eye control on'); setStatus(v ? 'warn' : 'on', v ? 'Paused' : 'Tracking'); }
@@ -207,14 +239,59 @@ function closeDoc() {
   doc = null; reader.innerHTML = '';
 }
 function sizePage(p) {
-  if (S.layout === 'page') { p.el.style.height = ''; return; }
+  if (S.layout !== 'scroll') { p.el.style.height = ''; return; }
   p.el.style.height = p.loaded ? '' : Math.round(reader.clientWidth * p.aspect) + 'px';
 }
+const MODE_LABEL = { scroll: 'Scroll', page: 'Pages', panels: 'Panels' };
 function applyLayout() {
-  reader.classList.toggle('page', S.layout === 'page'); engine.layout = S.layout;
-  $('bMode').textContent = S.layout === 'page' ? 'Pages' : 'Scroll';
-  if (doc) doc.pages.forEach(sizePage);
+  reader.classList.toggle('page', S.layout !== 'scroll'); reader.classList.toggle('panels', S.layout === 'panels');
+  engine.layout = S.layout === 'scroll' ? 'scroll' : 'page';
+  $('bMode').textContent = MODE_LABEL[S.layout] || 'Scroll';
+  if (doc) { doc.pages.forEach(sizePage); doc.pages.forEach(p => showPanel(p, -1)); }
+  pv.page = -1; pv.idx = -1;
   updateRail();
+}
+
+/* ------------------------------------------------------------------ panel-by-panel view */
+const pv = { page: -1, idx: -1 };
+function panelsOf(p) {
+  if (!p.loaded || !p.node) return [];
+  if (!p.panels || p.panelsRtl !== S.rtl) { try { p.panels = detectPanels(p.node, S.rtl); } catch (e) { p.panels = []; } p.panelsRtl = S.rtl; }
+  return p.panels;
+}
+function showPanel(p, idx) {
+  const n = p.node; if (!n) return;
+  const list = idx >= 0 ? panelsOf(p) : [];
+  if (S.layout !== 'panels' || idx < 0 || !list[idx]) { p.el.classList.remove('zoom'); n.style.transform = ''; n.style.width = ''; n.style.height = ''; n.style.clipPath = ''; return; }
+  const r = list[idx], nw = n.naturalWidth || n.width, nh = n.naturalHeight || n.height;
+  const top = S.autoHideBar ? 0 : ($('bar').getBoundingClientRect().bottom || 0);
+  const vw = p.el.clientWidth, vh = p.el.clientHeight - top;
+  const pw = r.w * nw, ph = r.h * nh, s = Math.min(vw * 0.97 / pw, vh * 0.97 / ph);
+  const tx = vw / 2 - (r.x * nw + pw / 2) * s, ty = top + vh / 2 - (r.y * nh + ph / 2) * s;
+  p.el.classList.add('zoom'); n.style.width = nw + 'px'; n.style.height = nh + 'px';
+  // show only this panel (like Guided View), the rest of the page is masked off
+  const px = r.x * nw, py = r.y * nh;
+  n.style.clipPath = `inset(${py.toFixed(0)}px ${(nw - px - pw).toFixed(0)}px ${(nh - py - ph).toFixed(0)}px ${px.toFixed(0)}px round 6px)`;
+  n.style.transform = `translate(${tx.toFixed(1)}px,${ty.toFixed(1)}px) scale(${s.toFixed(4)})`;
+}
+async function panelStep(dir, source) {
+  const cur = currentPage(), p = doc.pages[cur];
+  if (pv.page !== cur) { if (pv.page >= 0 && doc.pages[pv.page]) showPanel(doc.pages[pv.page], -1); pv.page = cur; pv.idx = -1; }
+  await loadPage(p);
+  if (Math.abs(reader.scrollTop - p.el.offsetTop) > 2) animateScrollTo(p.el.offsetTop, 250);   // line the page up first
+  const n = panelsOf(p).length;
+  if (dir > 0 && pv.idx < n - 1) { pv.idx++; showPanel(p, pv.idx); if (source) toast(source, 500); return; }
+  if (dir < 0 && pv.idx > 0) { pv.idx--; showPanel(p, pv.idx); return; }
+  if (dir < 0 && pv.idx === 0) { pv.idx = -1; showPanel(p, -1); return; }      // back to the whole page
+  const nxt = cur + dir;
+  if (nxt < 0 || nxt >= doc.pages.length) { toast(dir > 0 ? 'End of comic' : 'First page'); return; }
+  showPanel(p, -1);
+  await goToPage(nxt);
+  const q = doc.pages[nxt]; await loadPage(q);
+  const m = panelsOf(q).length;
+  pv.page = nxt; pv.idx = m ? (dir > 0 ? 0 : m - 1) : -1;
+  showPanel(q, pv.idx);
+  toast((dir > 0 ? '→ Page ' : '← Page ') + (nxt + 1) + (m ? ` · ${m} panels` : ''), 900);
 }
 let pageObserver;
 function observePages() {
@@ -230,7 +307,8 @@ async function loadPage(p) {
       if (!doc || doc.pages[p.i] !== p) { p.src.release(); return; }
       const before = p.el.getBoundingClientRect(), above = before.top < reader.getBoundingClientRect().top, oldH = before.height;
       p.el.querySelector('.ph')?.remove();
-      p.node = node; p.el.appendChild(node); p.loaded = true; sizePage(p);
+      p.node = node; p.el.appendChild(node); p.loaded = true; p.panels = null; sizePage(p);
+      if (S.layout === 'panels' && pv.page === p.i && pv.idx >= 0) showPanel(p, pv.idx);
       if (above && S.layout === 'scroll') reader.scrollTop += p.el.getBoundingClientRect().height - oldH;
     } catch (e) { console.warn('page', p.i, e); }
     p.loading = null;
@@ -287,17 +365,19 @@ function animateScrollTo(target, dur = 420) {
 function act(action, source) {
   if (!action || action === 'none') return;
   if (action === 'pause') { setPaused(!engine.paused); return; }
-  if (action === 'recenter') { if (engine.recenter()) toast('Re-centred'); return; }
+  if (action === 'recenter') { recenter(false); return; }
   if (action === 'recal') { calibrate(true); return; }
   if (engine.paused || !doc) return;
   const dir = action === 'next' ? 1 : -1;
+  if (S.layout === 'panels') { panelStep(dir, source); return; }
   if (S.layout === 'page') {
     const nxt = currentPage() + dir;
     if (nxt < 0 || nxt >= doc.pages.length) { toast(dir > 0 ? 'End of comic' : 'First page'); return; }
     goToPage(nxt); if (source) toast((dir > 0 ? '→ Page ' : '← Page ') + (nxt + 1), 700);
   } else {
     if (dir > 0 && reader.scrollTop + viewH() >= reader.scrollHeight - 4) { toast('End of comic'); return; }
-    animateScrollTo(reader.scrollTop + dir * viewH() * S.stepSize);
+    const step = S.trigger === 'swipe' && dir > 0 && !source ? S.swipeStep : S.stepSize;
+    animateScrollTo(reader.scrollTop + dir * viewH() * step);
     if (source) toast(source, 600);
   }
 }
@@ -329,7 +409,7 @@ async function showRecent() {
 }
 
 /* ------------------------------------------------------------------ website mode (bookmarklet) */
-const WEB_KEYS = [...ENGINE_KEYS, 'stepSize', 'webStayOn', 'webNextChapter', 'showRail'];
+const WEB_KEYS = [...ENGINE_KEYS, 'stepSize', 'swipeStep', 'webStayOn', 'webNextChapter', 'showRail'];
 function webConfig() {
   const s = {}; WEB_KEYS.forEach(k => { if (S[k] !== DEFAULTS[k]) s[k] = S[k]; });
   return { a: APP_BASE, s, c: { port: stripCalib(loadCalib('port')), land: stripCalib(loadCalib('land')) } };
@@ -379,20 +459,27 @@ function updateRail() {
 /* ------------------------------------------------------------------ settings form */
 const FORM = [
   ['h', 'Reading'],
-  ['layout', 'Layout', 'select', [['scroll', 'Continuous scroll'], ['page', 'One page at a time']], 'Scroll suits webtoons and phones; pages suit tablets'],
-  ['scrollStyle', 'Scroll style', 'select', [['step', 'Step'], ['glide', 'Glide']], 'Step jumps after a dwell; glide moves smoothly while you look down'],
-  ['stepSize', 'Step size', 'range', [0.3, 0.95, 0.05, v => Math.round(v * 100) + '%'], 'How far one step moves'],
+  ['layout', 'Layout', 'select', [['scroll', 'Continuous scroll'], ['page', 'One page at a time'], ['panels', 'Panel by panel']], 'Panel by panel zooms to each panel, like Guided View'],
+  ['rtl', 'Manga order (right to left)', 'check', null, 'Panel order for manga'],
+  ['trigger', 'How to move on', 'select', [['swipe', 'Eye-Swipe: look down, then up'], ['dwell', 'Dwell: hold gaze at the bottom'], ['glide', 'Glide: scrolls while you look down']], 'Eye-Swipe is the most forgiving if tracking is a little off'],
+  ['swipeStep', 'Eye-Swipe step', 'range', [0.5, 1, 0.05, v => Math.round(v * 100) + '%'], 'How far a swipe moves (scroll layout)'],
+  ['stepSize', 'Dwell / gesture step', 'range', [0.3, 0.95, 0.05, v => Math.round(v * 100) + '%']],
   ['glideSpeed', 'Glide speed', 'range', [200, 1600, 50, v => v + ' px/s']],
   ['h', 'Eye control'],
   ['input', 'Input', 'select', [['both', 'Eyes + head (default)'], ['eyes', 'Eyes only'], ['head', 'Head tilt (steadiest)']]],
-  ['bottomZone', 'Bottom zone size', 'range', [0.1, 0.4, 0.01, v => Math.round(v * 100) + '%'], 'Shaded part of the right-edge rail'],
+  ['bottomZone', 'Bottom zone size', 'range', [0.1, 0.45, 0.01, v => Math.round(v * 100) + '%'], 'Shaded part of the right-edge rail'],
+  ['primeMs', 'Eye-Swipe: time at bottom', 'range', [200, 1200, 50, v => v + ' ms'], 'How long you look down before a glance up turns'],
   ['dwellMs', 'Dwell time (scroll)', 'range', [250, 2000, 50, v => v + ' ms']],
-  ['pageDwellMs', 'Dwell time (pages)', 'range', [400, 3000, 50, v => v + ' ms']],
+  ['pageDwellMs', 'Dwell time (pages / panels)', 'range', [400, 3000, 50, v => v + ' ms']],
   ['topZone', 'Look at top edge to go back', 'check', null, 'Off by default: you naturally look up to start reading'],
   ['topDwellMs', 'Dwell time (top)', 'range', [500, 3000, 50, v => v + ' ms']],
-  ['drift', 'Auto drift correction', 'check', null, 'Slowly re-centres if tracking drifts (experimental)'],
+  ['h', 'Staying accurate'],
+  ['autoAdjust', 'Auto-adjust while reading', 'check', null, 'Learns from how your eyes move while reading and corrects drift'],
+  ['recenterOnStart', 'Re-centre when I open a comic', 'check', null, 'A 1-second dot at the start of each session'],
+  ['autoRecenter', 'Re-centre when I move', 'check', null, 'Notices when you shift position and shows the dot'],
+  ['tapCorrect', 'Learn from taps', 'check', null, 'When you touch the screen, it fine-tunes itself'],
   ['h', 'Face gestures'],
-  ...GESTURES.map(g => ['g_' + g, GNAME[g], 'select', [['none', 'Nothing'], ['next', 'Next'], ['prev', 'Back'], ['pause', 'Pause / resume'], ['recenter', 'Re-centre gaze'], ['recal', 'Add an angle']]]),
+  ...GESTURES.map(g => ['g_' + g, GNAME[g], 'select', [['none', 'Nothing'], ['next', 'Next'], ['prev', 'Back'], ['pause', 'Pause / resume'], ['recenter', 'Re-centre'], ['recal', 'Add a position']]]),
   ['gestureSens', 'Gesture sensitivity', 'range', [0.6, 1.6, 0.05, v => v.toFixed(2) + '×'], 'Higher = easier to trigger'],
   ['h', 'Websites (Gaze Scroll)'],
   ['webStayOn', 'Stay on across pages', 'check', null, 'Keeps tracking when you go to the next chapter on the same site'],
@@ -438,13 +525,15 @@ function renderSettings() {
 function changed(key) {
   saveSettings();
   if (key === 'layout') { const p = currentPage(); applyLayout(); goToPage(p, false); }
+  if (key === 'rtl' && doc) { doc.pages.forEach(p => { p.panels = null; showPanel(p, -1); }); pv.idx = -1; }
   if (key === 'showRail' || key === 'bottomZone' || key === 'topZone') updateRail();
   if (key === 'camRes' && engine.stream) { engine.stopCamera(); engine.startCamera(); }
   if (key === 'showPreview') {
     $('preview').classList.toggle('hidden', !S.showPreview); $('hud').classList.toggle('hidden', !S.showPreview);
     if (S.showPreview && engine.stream) { $('preview').srcObject = engine.stream; $('preview').play().catch(() => {}); }
   }
-  if (key === 'input') { engine.bias = 0; engine.filter.reset(); }
+  if (key === 'input') { engine.bias = 0; engine.resetAdjust(); engine.filter.reset(); }
+  if (key === 'autoAdjust') engine.resetAdjust();
   if (key === 'autoHideBar') applyBar();
 }
 
@@ -460,12 +549,17 @@ const pick = () => { fileIn.value = ''; fileIn.click(); };
 fileIn.onchange = () => openFiles(fileIn.files);
 $('wOpen').onclick = pick; $('bOpen').onclick = pick;
 $('wSample').onclick = () => { closeDoc(); buildDoc('Sample comic', samplePages()); };
-$('bMode').onclick = () => { S.layout = S.layout === 'page' ? 'scroll' : 'page'; saveSettings(); changed('layout'); toast(S.layout === 'page' ? 'One page at a time' : 'Continuous scroll'); };
-$('bCal').onclick = () => calibrate(!!engine.calib);
+$('bMode').onclick = () => {
+  S.layout = { scroll: 'page', page: 'panels', panels: 'scroll' }[S.layout] || 'scroll'; saveSettings(); changed('layout');
+  toast({ scroll: 'Continuous scroll', page: 'One page at a time', panels: 'Panel by panel' }[S.layout]);
+};
+$('bCal').onclick = () => engine.calib ? recenter(false) : calibrate(false);
 $('bPause').onclick = () => setPaused(!engine.paused);
 $('bSet').onclick = () => { renderSettings(); show('settings'); };
 $('sDone').onclick = () => hide('settings');
 $('sAngle').onclick = () => { hide('settings'); calibrate(true); };
+$('sCheck').onclick = () => { hide('settings'); if (!engine.running) { toast('Open a comic first'); return; } checkTracking(); };
+$('sCenter').onclick = () => { hide('settings'); recenter(false); };
 $('sRecal').onclick = () => { hide('settings'); calibrate(false); };
 $('sReset').onclick = () => { Object.assign(S, DEFAULTS); saveSettings(); renderSettings(); applyLayout(); updateRail(); applyBar(); toast('Settings reset'); };
 addEventListener('dragover', e => e.preventDefault());
@@ -478,10 +572,16 @@ addEventListener('keydown', e => {
 });
 addEventListener('orientationchange', () => setTimeout(() => {
   const c = loadCalib(); engine.setCalibration(c);
+  if (doc && S.layout === 'panels' && pv.page >= 0) showPanel(doc.pages[pv.page], pv.idx);
   if (!c && engine.running && !SIM) toast('First time in this orientation: tap Calibrate once', 3000);
   if (doc) doc.pages.forEach(sizePage);
 }, 400));
-addEventListener('resize', () => { if (doc && S.layout === 'scroll') doc.pages.forEach(p => { if (!p.loaded) sizePage(p); }); });
+addEventListener('resize', () => {
+  if (doc && S.layout === 'scroll') doc.pages.forEach(p => { if (!p.loaded) sizePage(p); });
+  if (doc && S.layout === 'panels' && pv.page >= 0) showPanel(doc.pages[pv.page], pv.idx);
+});
+// touches are free calibration samples (you look where you tap)
+document.addEventListener('pointerdown', (e) => engine.tapSample(e.clientY / innerHeight), { capture: true, passive: true });
 
 if (S.showPreview) show('preview');
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});

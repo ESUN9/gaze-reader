@@ -1,15 +1,22 @@
 # Gaze Reader: hands-free comic reader
 
-## What's new in 2.0
-- **Calibrate once.** Tracking now accounts for your head's position, distance and tilt on every frame, so it keeps working when you shift around. The one-time setup takes about 15 seconds and covers two angles. It's saved permanently. If tracking ever drifts in a new position, **⚙︎ → Add an angle** tops it up in 6 seconds without starting over.
-- **Use it on any website** (Safari or Chrome) with the **Gaze Scroll** bookmark. It carries your calibration with it. See "Website mode" below.
-- **Continue reading:** the last comic you opened is kept on the phone. Next time, tap **Continue** on the start screen instead of picking the file again.
-- **Transfer link** (⚙︎) copies your settings and calibration to another browser, for example from the home-screen app to a Safari tab.
+## What's new in 3.0
+- **Eye tracking is back on 1.0's method**, which worked well for you. 2.0 swapped it for a physics model that relied on the phone's estimate of your head's distance and position in centimetres. That estimate rests on assumptions about the camera and the size of a typical face, and it threw tracking off. If you calibrated in 1.0, that calibration is reused automatically.
+- **It stays accurate when you shift around, without recalibrating:**
+  - **Auto-adjust while reading:** it learns from how your eyes sweep the page as you read and quietly corrects drift. This is based on research showing that reading itself can calibrate an eye tracker.
+  - **Centre** (toolbar button): look at a dot for 1 second. This fixes most "it's off since I moved" problems instantly.
+  - **Re-centre when you move:** it notices when you shift position and shows the dot for you. It also does this once each time you open a comic.
+  - **Learns from taps:** whenever you touch the screen, it uses that as a correction, because people look where they tap.
+- **Eye-Swipe** (new default way to move on): when you reach the bottom, the top of the screen glows green; glance back up and it turns. In a 20-person phone study this technique (DynamicRead, 2023) was the most preferred and the least tiring, and it's much more forgiving of tracking error than holding your gaze on a small spot. Holding your gaze at the bottom still works as a backup, and the old dwell and glide options are in Settings.
+- **Panel by panel** (tap the layout button until it says *Panels*): zooms to one panel at a time, like ComiXology's Guided View, and hides the rest of the page. Every "next" moves one panel. It only needs a "next" signal, so it's the easiest mode for eye control. There's a **manga (right-to-left)** option in Settings.
+- **Check tracking** (⚙︎): three bands light up where it thinks you're looking, so you can see if it's right before reading.
+- Calibration is back to a single 10-second round. **Add a position** (⚙︎) is there if you want to teach it another way you hold the phone.
 
-## Updating your GitHub copy from 1.0
+## Updating your GitHub copy
 1. Unzip the new download.
-2. In your `gaze-reader` repo, click **Add file → Upload files**, drag in **everything inside** the new folder (including the new `web` folder and the new `engine.js` and `calib-ui.js`), then click **Commit changes**. Files with the same name are replaced automatically.
-3. Wait 1–2 minutes, then fully close and reopen the app on your phone (twice if you still see the old version). It asks for the new one-time calibration on first launch.
+2. In your `gaze-reader` repo, click **Add file → Upload files**, drag in **everything inside** the new folder, then click **Commit changes**. Files with the same name are replaced automatically.
+3. Wait 1–2 minutes, then fully close and reopen the app on your phone (twice if you still see the old version).
+4. If you use the Gaze Scroll bookmark, copy its code again from the app (**Use it on websites**) and paste it over the old bookmark's address.
 
 Gaze Reader is a web app you install on your phone. It uses the front camera to work out roughly where on the screen you're looking. When your eyes reach the bottom of the page, the comic moves along. Face gestures handle everything else: a long blink goes to the next page, raised eyebrows go back, and an open mouth pauses tracking.
 
@@ -51,19 +58,21 @@ Phones only let a web page use the camera when the page is served over **HTTPS**
 1. **Prop the phone up** about 30–40 cm from your face (a stand, gooseneck mount, or pillow), with light on your face. A phone held in a moving hand tracks much worse.
 2. Tap **Open a comic**, or **Try the sample comic** first.
 3. Allow camera access.
-4. **One-time calibration (about 15 s):** keep your head still and follow the dot with your eyes. Then hold the phone a different way (closer, farther, higher, lower or tilted) and follow it once more. You get a quality score. If it says another input mode followed you better, tap **Use …**.
+4. **Calibration (10 s, first time only):** keep your head still and follow the dot with your eyes. You get a quality score. If it says another input mode followed you better, tap **Use …**. Tap **Check it** to see it working.
 5. Read normally. The thin rail on the right edge shows where the app thinks you're looking. Its shaded bottom part is the "move on" zone.
+6. If it ever feels off, tap **Centre** and look at the dot for a second.
 
 | You do | It does (default) |
 |---|---|
-| Look at the bottom of the screen and hold ~0.7 s | Next screen (scroll layout) or next page (page layout). An orange bar fills along the bottom edge first; look away to cancel. |
+| Look at the bottom (~½ s, the top edge glows green), then glance up to the top | Next screen, page or panel (**Eye-Swipe**). If you go back to reading instead, it cancels. |
+| Keep looking at the bottom (~1.5 s) | Next as well (backup) |
 | Long blink (close both eyes ~½ s, then open) | Next |
 | Raise your eyebrows | Back |
 | Open your mouth (~½ s) | Pause / resume eye control |
 
-Everything is adjustable in **⚙︎ Settings**: dwell times, zone size, step size, smooth "glide" scrolling instead of steps, gesture assignments (smile and left/right wink are available too), and gesture sensitivity. Touch still works normally at any time.
+Everything is adjustable in **⚙︎ Settings**: how you move on (Eye-Swipe, dwell or glide), timings, zone size, step size, gesture assignments (smile and left/right wink are available too), gesture sensitivity, and the "staying accurate" helpers. Touch still works normally at any time.
 
-**Layouts:** *Continuous scroll* shows pages one after another at full width, which works best on phones and for webtoons. *One page at a time* fits each whole page to the screen, which works best on tablets.
+**Layouts** (the second toolbar button cycles through them): *Scroll* shows pages one after another at full width, which works best for webtoons. *Pages* fits each whole page to the screen. *Panels* zooms to one panel at a time, which is best for standard comics on a phone. Panel detection works on the usual grid layouts with gutters (the gaps between panels). Pages it can't split, like splash pages or borderless art, are shown whole.
 
 The app remembers where you stopped in each comic.
 
@@ -73,7 +82,7 @@ Gaze Scroll lets eye scrolling work on any website in Safari or Chrome: webtoon 
 
 **Set it up:** in the app, open **Use it on websites** (start screen, or ⚙︎ → Use on websites) and follow the steps for your phone. In short: copy the code, bookmark any page, then edit that bookmark and paste the code in as its address. Your calibration is built into the code, so there's nothing to calibrate on websites.
 
-**Use it:** on any page, tap the address bar → **Gaze Scroll**. A small control bar appears at the bottom left with Pause, ◎ (calibrate or add an angle), App (opens Gaze Reader) and ✕ (off). Gestures and the bottom-of-screen dwell work the same as in the app.
+**Use it:** on any page, tap the address bar → **Gaze Scroll**. A small control bar appears at the bottom left with Pause, ◎ (tap: re-centre; press and hold: calibrate or add a position), App (opens Gaze Reader) and ✕ (off). Eye-Swipe and gestures work the same as in the app, and it re-centres for a second when it starts.
 
 - **It stays on across pages** on the same site (for example, when you open the next chapter). It does this by showing the site inside a full-screen frame. Sites that forbid framing fall back to "tap Gaze Scroll again after each page".
 - **Next chapter:** when you're at the very bottom of a page, "next" (dwell or long blink) shows the next-chapter link it found; "next" again within 8 seconds opens it.
@@ -103,7 +112,9 @@ The screen is kept awake while reading, because you aren't touching it. You can 
   `https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task`
   and put it in the `models/` folder before uploading. The app uses a local copy automatically when there is one.
 - **Camera permission denied**: iPhone: Settings → Safari → Camera → Allow (or the "aA" menu → Website Settings). Android: Chrome → ⋮ → Settings → Site settings → Camera.
-- **Scrolls by itself or never scrolls**: use ⚙︎ → **Add an angle** while holding the phone the way you read now. If it's badly off, **Start calibration over**. Make the bottom zone smaller (if it scrolls too early) or bigger (if it never triggers). Increase the dwell time.
+- **Scrolls by itself or never scrolls**: tap **Centre** first. If that doesn't fix it, use ⚙︎ → **Check tracking**, then **Add a position** while holding the phone the way you read now. If it's badly off, **Start calibration over**.
+- **Eye-Swipe turns too easily or not at all**: adjust "Eye-Swipe: time at bottom" and "Bottom zone size", or switch "How to move on" to Dwell.
+- **Panel mode cuts a panel wrongly**: switch to *Pages* for that comic. Detection needs visible gutters between panels. Make the bottom zone smaller (if it scrolls too early) or bigger (if it never triggers). Increase the dwell time.
 - **Eyes are jittery**: set Input to **Head tilt**. Then you nod slightly toward the bottom to advance, which is very stable.
 - **Long blink triggers when looking down**: lower the gesture sensitivity, or re-calibrate (the blink threshold is set during calibration).
 - **Changed from portrait to landscape**: each orientation keeps its own calibration. Calibrate once in each.
@@ -116,10 +127,13 @@ The screen is kept awake while reading, because you aren't touching it. You can 
 |---|---|
 | Language | JavaScript (ES modules), HTML, CSS: a Progressive Web App (PWA) |
 | Face / eye tracking | Google **MediaPipe Face Landmarker** (`@mediapipe/tasks-vision` 1.4.0, WebAssembly + WebGL). It gives 478 face landmarks including the irises, plus 52 "blendshape" scores (eyeLookDown, eyeBlink, browInnerUp, jawOpen…) |
-| Gaze estimate | Geometric and pose-aware. Each frame, MediaPipe's 3-D head pose (position in cm and rotation) is used to trace the head's line of sight to the screen plane, which the camera sits in. Eye rotation (blendshapes and iris position) is then added, scaled by distance. A small regression fitted to your calibration learns only the constants (eye gain, screen size and offset), with a physics-based default for the screen's real size. Because of that, changes in distance, height and tilt are handled by geometry instead of needing recalibration. Smoothed with a One-Euro filter. Only *vertical* gaze is estimated, because that's what a phone camera can do reliably. In a simulated test, error at angles not seen during calibration dropped from up to 37% of screen height (1.0) to 6–12% (2.0). |
+| Gaze estimate | Eye-look blendshapes, iris position inside the eye, and head pitch from face landmarks, mapped to vertical screen position by a ridge regression fitted to your calibration (1.0's model). On top of that: implicit recalibration from reading (running 10th and 90th percentiles of your gaze while you read are mapped to the screen's reading band), a 1-dot drift correction offered automatically when the face's position in the camera changes, and corrections from taps. Smoothed with a One-Euro filter. |
+| Moving on | Eye-Swipe (prime by looking at the bottom, fire on an upward glance), dwell, or glide. Face gestures from blendshape scores. |
+| Panel detection | Recursive X-Y cut on background-coloured gutters (`panels.js`), at 360 px wide in about 15–35 ms per page. |
+| Old 2.0 approach (removed) | Traced the head's line of sight using MediaPipe's metric 3-D head pose. It looked good in simulation but failed on a real phone, because that pose estimate assumes a typical camera and face size. Research on webcam gaze tracking reports the same pattern: purely geometric mappings degrade once the user moves, while learned ("hybrid") mappings hold up better. |
 | Comic files | JSZip (cbz/zip), pdf.js (pdf), lazily loaded with far-away pages unloaded to save memory |
 | Offline | Service worker caches the app, libraries and model |
 
-Files: `index.html` (layout and styles), `app.js` (reader app), `engine.js` (shared eye-tracking engine), `calib-ui.js` (shared calibration screen), `web/gaze-scroll.js` (website mode), `web/demo.html` (demo page), `sw.js` (offline cache), `manifest.webmanifest` + `icons/` (home-screen install), `vendor/` (bundled libraries and their licences), `models/` (optional local model).
+Files: `index.html` (layout and styles), `app.js` (reader app), `engine.js` (shared eye-tracking engine), `calib-ui.js` (calibration, re-centre and check screens), `panels.js` (panel detection), `web/gaze-scroll.js` (website mode), `web/demo.html` (demo page), `sw.js` (offline cache), `manifest.webmanifest` + `icons/` (home-screen install), `vendor/` (bundled libraries and their licences), `models/` (optional local model).
 
 Licences: MediaPipe (Apache 2.0), pdf.js (Apache 2.0), JSZip (MIT/GPLv3 dual). See the `vendor/` folders.
